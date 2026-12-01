@@ -30,9 +30,38 @@ SMTP_PORT = 587
 
 SUMMARY_COLUMNS = ['ticker', 'safety_score', 'price', 'dcf_value', 'margin_of_safety', 'fcf_growth_used', 'implied_growth', 'below_net_cash', 'undervalued']
 
+# How many stocks to list in the highest cash flow per share section
+TOP_CFPS_COUNT = 5
+CFPS_COLUMNS = ['ticker', 'sector', 'price', 'cash_flow_per_share', 'price_to_cash_flow']
+
+
+def get_top_cash_flow_per_share(results_df: Optional[pd.DataFrame], count: int = TOP_CFPS_COUNT) -> Optional[pd.DataFrame]:
+  """Get the stocks with the highest cash flow per share across the whole scrape.
+
+  Args:
+      results_df: every stock that returned metrics, or None if there were no results
+      count: how many stocks to return
+
+  Returns:
+      The top stocks with a price / cash flow column added, or None if no CFPS was calculated.
+  """
+  if results_df is None or 'cash_flow_per_share' not in results_df.columns:
+    return None
+
+  top = results_df.dropna(subset=['cash_flow_per_share']).nlargest(count, 'cash_flow_per_share').copy()
+  if top.empty:
+    return None
+
+  # P/CF gives context: a high CFPS often just reflects a high share price
+  if 'price' in top.columns:
+    top['price_to_cash_flow'] = (top['price'] / top['cash_flow_per_share']).round(2)
+
+  return top[[column for column in CFPS_COLUMNS if column in top.columns]]
+
 
 def build_summary_email(tickers_processed: int, results_count: int,
-                        filtered_df: Optional[pd.DataFrame], timestamp: str) -> EmailMessage:
+                        filtered_df: Optional[pd.DataFrame], timestamp: str,
+                        results_df: Optional[pd.DataFrame] = None) -> EmailMessage:
   """Build the scrape complete email.
 
   Args:
@@ -40,6 +69,7 @@ def build_summary_email(tickers_processed: int, results_count: int,
       results_count: how many tickers returned metrics
       filtered_df: the stocks that passed the screen, or None if there were no results
       timestamp: the run timestamp used in the result file names
+      results_df: every stock that returned metrics (unfiltered), used for the top CFPS section
 
   Returns:
       An EmailMessage without sender/recipient set.
@@ -75,6 +105,13 @@ def build_summary_email(tickers_processed: int, results_count: int,
     lines += build_safest_buys_analysis(safest_df)
   elif passed:
     lines.append("No stocks passing the screen met the margin of safety target.")
+
+  top_cfps = get_top_cash_flow_per_share(results_df)
+  if top_cfps is not None:
+    if lines[-1]:
+      lines.append("")
+    lines += [f"Top {len(top_cfps)} by cash flow per share (all stocks scraped, TTM operating cash flow / share):"]
+    lines.append(top_cfps.to_string(index=False))
 
   lines += ["", f"Results are saved under results/ with timestamp {timestamp}."]
 

@@ -19,7 +19,7 @@ from quarterly import(
   get_reporting_basis
 )
 
-from valuation import get_valuation
+from valuation import get_valuation, get_cash_flow_per_share
 
 from utils.db import *
 
@@ -120,6 +120,14 @@ def process_tickers(tickers_list, batch_size=5, delay_between_batches=60):
           logger.error(f"Error calculating valuation for {ticker}: {str(e)}")
           print(f"Error calculating valuation for {ticker}: {str(e)}")
 
+        # CFPS is computed separately too, it's ranked across every stock in the summary email
+        try:
+          ticker_data["cash_flow_per_share"] = get_cash_flow_per_share(stock)
+          print(f"CFPS: {ticker_data['cash_flow_per_share']}")
+        except (KeyError, IndexError, TypeError, ZeroDivisionError) as e:
+          logger.error(f"Error calculating cash flow per share for {ticker}: {str(e)}")
+          print(f"Error calculating cash flow per share for {ticker}: {str(e)}")
+
         results.append(ticker_data)
         print(f"Results for {ticker}: Rev Growth: {revenue_growth}%, Earnings Growth: {earnings_growth}%, FCF/Earnings: {fcf_earnings}%")
         
@@ -186,12 +194,13 @@ def main() -> None:
   )
   
   timestamp = time.strftime("%Y%m%d_%H%M%S")
+  results_df = None
   filtered_df = None
   pdf_path = None
 
   # Convert results to DataFrame
   if results:
-    
+
     results_df = pd.DataFrame(results)
 
     # save unfiltered data.. 
@@ -243,7 +252,7 @@ def main() -> None:
 
   # let me know the scrape is done
   email = build_summary_email(tickers_processed=len(tickers_to_process), results_count=len(results),
-                              filtered_df=filtered_df, timestamp=timestamp)
+                              filtered_df=filtered_df, timestamp=timestamp, results_df=results_df)
   send_email(email, attachment_path=pdf_path)
 
 
