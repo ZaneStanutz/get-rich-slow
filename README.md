@@ -125,6 +125,41 @@ nohup uv run python main.py > output.log 2>&1 &
 tail -f output.log
 ```
 
+### Run it every week with cron (macOS / Linux)
+
+`run_scrape.sh` is a wrapper made for cron. Cron starts with a bare environment, so the
+script adds uv to the `PATH`, loads your Gmail settings and runs the scrape from the repo
+folder. If the previous scrape is still running, it skips that week's run.
+
+The script reads the Gmail settings from a `.env` file in the repo folder if there is one.
+Otherwise it uses the `export GMAIL_...` lines in `~/.zshrc` or `~/.bashrc`. To use a
+`.env` file (it is gitignored):
+
+```bash
+cat > .env <<'EOF'
+GMAIL_ADDRESS="you@gmail.com"
+GMAIL_APP_PASSWORD="abcd efgh ijkl mnop"
+EOF
+chmod 600 .env
+```
+
+Check that the script can find everything, without running a scrape:
+
+```bash
+./run_scrape.sh --check
+```
+
+Then open your crontab with `crontab -e` and add a line like this, using the full path to your clone:
+
+```cron
+# Fridays at 21:30 UTC, after the 4pm Eastern market close
+30 21 * * 5 /path/to/get-rich-slow/run_scrape.sh >> /path/to/get-rich-slow/cron.log 2>&1
+```
+
+Cron uses the machine's timezone. On a UTC server, `30 21` is 4:30pm Eastern in winter and
+5:30pm in summer, so it's always after the close. Run `date` to see your timezone. For example,
+on a machine set to Eastern time use `30 16 * * 5` instead.
+
 ## Output
 
 | Location                          | Contents                                                      |

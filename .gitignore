@@ -11,3 +11,5 @@ yfinance.cache
 nasdaq_screener.csv
 nohup.out
 output.log
+.env
+cron.log
