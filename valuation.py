@@ -10,6 +10,7 @@ from typing import Optional
 import yfinance as yf
 import pandas as pd
 
+import quarterly
 import yearly
 
 
@@ -536,6 +537,53 @@ def get_fcf_yield(stock: yf.Ticker) -> float:
   fcf = get_free_cash_flow_history(stock).iloc[0] * get_currency_factor(stock)
 
   return percent_round(fcf / get_market_cap(stock) * 100)
+
+
+def get_operating_cash_flow(stock: yf.Ticker) -> float:
+  """Get trailing twelve months (TTM) operating cash flow in the reporting currency.
+
+  Sums the last 4 quarters when available, otherwise uses the latest fiscal year
+  (e.g. foreign companies that only report every six months).
+
+  Args:
+      stock: the stock in question as a yf.Ticker object
+
+  Returns:
+      The operating cash flow as a float.
+  """
+  quarterly_cash_flow = quarterly.drop_incomplete_periods(stock.quarterly_cash_flow)
+
+  if len(quarterly_cash_flow.columns) >= 4:
+    try:
+      return quarterly.get_ttm_value(quarterly_cash_flow, 'Operating Cash Flow')
+    except KeyError:
+      pass
+
+  return yearly.get_latest_value(stock.cash_flow, 'Operating Cash Flow')
+
+
+def get_cash_flow_per_share(stock: yf.Ticker) -> float:
+  """Calculate cash flow per share (CFPS) in the trading currency.
+
+  CFPS = TTM Operating Cash Flow / Shares Outstanding
+
+  Shares are taken as market cap / price, so the count matches the traded
+  share (correct per ADR for foreign listings). Cash flow is converted from the
+  reporting currency so CFPS can be compared with the share price and across stocks.
+
+  Args:
+      stock: the stock in question as a yf.Ticker object
+
+  Returns:
+      The cash flow per share, rounded to 2 decimal places.
+  """
+  operating_cash_flow = get_operating_cash_flow(stock) * get_currency_factor(stock)
+  shares = get_market_cap(stock) / get_current_price(stock)
+
+  if shares <= 0:
+    raise ZeroDivisionError(f"shares outstanding is not positive ({shares})")
+
+  return round(operating_cash_flow / shares, 2)
 
 
 def get_margin_of_safety(intrinsic_value: Optional[float], price: float) -> Optional[float]:
