@@ -19,7 +19,7 @@ from quarterly import(
   get_reporting_basis
 )
 
-from valuation import get_valuation, get_cash_flow_per_share
+from valuation import get_valuation, get_cash_flow_per_share, get_quarterly_per_share
 
 from utils.db import *
 
@@ -127,6 +127,14 @@ def process_tickers(tickers_list, batch_size=5, delay_between_batches=60):
         except (KeyError, IndexError, TypeError, ZeroDivisionError) as e:
           logger.error(f"Error calculating cash flow per share for {ticker}: {str(e)}")
           print(f"Error calculating cash flow per share for {ticker}: {str(e)}")
+
+        # latest quarter EPS and FCF per share, computed separately so a failure doesn't drop the row
+        try:
+          ticker_data.update(get_quarterly_per_share(stock))
+          print(f"Quarter {ticker_data['latest_quarter']}: EPS {ticker_data['quarterly_eps']}, FCF/share {ticker_data['quarterly_fcf_per_share']}")
+        except (KeyError, IndexError, TypeError, ZeroDivisionError) as e:
+          logger.error(f"Error calculating quarterly per share metrics for {ticker}: {str(e)}")
+          print(f"Error calculating quarterly per share metrics for {ticker}: {str(e)}")
 
         results.append(ticker_data)
         print(f"Results for {ticker}: Rev Growth: {revenue_growth}%, Earnings Growth: {earnings_growth}%, FCF/Earnings: {fcf_earnings}%")
