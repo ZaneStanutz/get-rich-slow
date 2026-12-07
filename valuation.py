@@ -586,6 +586,77 @@ def get_cash_flow_per_share(stock: yf.Ticker) -> float:
   return round(operating_cash_flow / shares, 2)
 
 
+def get_latest_quarter_capex(stock: yf.Ticker) -> Optional[float]:
+  """Get capital expenditures for the latest quarter (a negative number, cash spent).
+
+  Uses 'Capital Expenditure', falling back to 'Purchase Of PPE'. Yahoo's own
+  'Free Cash Flow' row silently equals operating cash flow when capex is missing,
+  so it is not used here.
+
+  Args:
+      stock: the stock in question as a yf.Ticker object
+
+  Returns:
+      The capex as a float, or None if no capex row is reported.
+  """
+  for row in ['Capital Expenditure', 'Purchase Of PPE']:
+    capex = quarterly.get_latest_value(stock.quarterly_cash_flow, row, default=float('nan'))
+    if pd.notna(capex):
+      return capex
+
+  return None
+
+
+def get_quarterly_per_share(stock: yf.Ticker) -> dict:
+  """Calculate earnings and free cash flow per share for the latest quarter.
+
+  EPS  = Net Income to Common Stockholders / Shares Outstanding
+  FCFPS = (Operating Cash Flow - Capital Expenditures) / Shares Outstanding
+
+  Both are for the single latest quarter (not annualized), converted to the trading
+  currency and divided by the traded share count (market cap / price), so they are
+  correct per ADR for foreign listings and comparable with the share price.
+
+  Args:
+      stock: the stock in question as a yf.Ticker object
+
+  Returns:
+      A dict with the quarter end date, EPS and FCF per share. Values are None when the
+      company doesn't report quarterly (e.g. every six months) or the row is missing.
+  """
+  result = {"latest_quarter": None, "quarterly_eps": None, "quarterly_fcf_per_share": None}
+
+  if not quarterly.has_quarterly_history(stock):
+    return result
+
+  income_statement = quarterly.drop_incomplete_periods(stock.quarterly_income_stmt)
+  cash_flow = quarterly.drop_incomplete_periods(stock.quarterly_cash_flow)
+
+  shares = get_market_cap(stock) / get_current_price(stock)
+  if shares <= 0:
+    raise ZeroDivisionError(f"shares outstanding is not positive ({shares})")
+
+  currency_factor = get_currency_factor(stock)
+  result["latest_quarter"] = income_statement.columns[0].strftime('%Y-%m-%d')
+
+  net_income = quarterly.get_latest_value(income_statement, 'Net Income Common Stockholders',
+                                          default=quarterly.get_latest_value(income_statement, 'Net Income',
+                                                                             default=float('nan')))
+  if pd.notna(net_income):
+    result["quarterly_eps"] = round(net_income * currency_factor / shares, 2)
+
+  # cash flow can lag the income statement by a period, only combine matching quarters
+  if not cash_flow.empty and cash_flow.columns[0] == income_statement.columns[0]:
+    operating_cash_flow = quarterly.get_latest_value(cash_flow, 'Operating Cash Flow', default=float('nan'))
+    capex = get_latest_quarter_capex(stock)
+    if pd.notna(operating_cash_flow) and capex is not None:
+      # capex is reported as a negative number, so abs() keeps this a subtraction either way
+      free_cash_flow = operating_cash_flow - abs(capex)
+      result["quarterly_fcf_per_share"] = round(free_cash_flow * currency_factor / shares, 2)
+
+  return result
+
+
 def get_margin_of_safety(intrinsic_value: Optional[float], price: float) -> Optional[float]:
   """Calculate the discount of the current price to intrinsic value.
 
