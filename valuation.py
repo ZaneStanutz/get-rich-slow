@@ -99,7 +99,7 @@ def get_free_cash_flow_history(stock: yf.Ticker) -> pd.Series:
   cash_flow = stock.cashflow
 
   if cash_flow.empty or 'Free Cash Flow' not in cash_flow.index:
-    raise KeyError(f"'Free Cash Flow' not found — cash flow statement may be empty (possible rate limit)")
+    raise KeyError(f"'Free Cash Flow' not found — not reported by Yahoo for this ticker")
 
   return cash_flow.loc['Free Cash Flow'].dropna()
 

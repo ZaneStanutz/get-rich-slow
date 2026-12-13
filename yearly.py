@@ -39,6 +39,23 @@ def drop_incomplete_periods(statement: pd.DataFrame) -> pd.DataFrame:
   return statement.loc[:, filled >= filled.max() * 0.5]
 
 
+def revenue_row(statement: pd.DataFrame) -> str:
+  """Pick the revenue line item a statement actually reports.
+
+  Yahoo stopped returning 'Total Revenue' (late 2026); 'Operating Revenue'
+  is the closest remaining row. Prefer 'Total Revenue' if it comes back.
+
+  Args:
+      statement: a yfinance income statement
+
+  Returns:
+      The name of the revenue row to use.
+  """
+  if 'Total Revenue' in statement.index:
+    return 'Total Revenue'
+  return 'Operating Revenue'
+
+
 def get_latest_value(statement: pd.DataFrame, row: str, default: float = None, period: int = 0) -> float:
   """Get a period's value for a row of a financial statement.
 
@@ -61,7 +78,7 @@ def get_latest_value(statement: pd.DataFrame, row: str, default: float = None, p
     return float(statement.loc[row].iloc[period])
 
   if default is None:
-    raise KeyError(f"'{row}' missing for period {period} — statement may be empty (possible rate limit)")
+    raise KeyError(f"'{row}' missing for period {period} — not reported by Yahoo for this ticker")
 
   return default
 
@@ -139,8 +156,9 @@ def get_revenue_growth(stock:yf.Ticker) -> Optional[float]:
   """
   income_statement = stock.income_stmt
 
-  current_period = get_latest_value(income_statement, 'Total Revenue')
-  previous_period = get_latest_value(income_statement, 'Total Revenue', period=1)
+  revenue = revenue_row(income_statement)
+  current_period = get_latest_value(income_statement, revenue)
+  previous_period = get_latest_value(income_statement, revenue, period=1)
   print(f"Revenue: {current_period} (previous {previous_period})")
 
   # growth from a non positive base is not meaningful
@@ -227,7 +245,7 @@ def get_return_on_invested_capital(stock:yf.Ticker) -> float :
   income_statement = stock.income_stmt
 
   if income_statement.empty:
-    raise KeyError(f"income statement is empty (possible rate limit)")
+    raise KeyError(f"income statement is empty (no data returned by Yahoo)")
 
   # Fall back to the 21% US corporate rate when no tax rate is reported
   tax_rate = get_latest_value(income_statement, 'Tax Rate For Calcs', default=0.21)
